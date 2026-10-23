@@ -7,6 +7,13 @@ INSERT INTO users (id, display_name, status) VALUES
   (1, '테스트 소유자', 'ACTIVE'),
   (2, '테스트 타인', 'ACTIVE');
 
+-- JWT 인증 통합 테스트용 로그인 수단 (Auth 단계에서 추가).
+-- 비밀번호는 테스트 코드의 픽스처 상수와 짝을 이루는 테스트 전용 값이며 운영 비밀이 아니다.
+-- 해시는 BCrypt이며 원문은 테스트 헬퍼(TestAuth)에만 있다.
+INSERT INTO user_identity (user_id, provider, provider_subject, password_hash) VALUES
+  (1, 'LOCAL', 'owner@test.local', '$2a$10$Xgt3SM4RkvCuAVTyx0.0aewVkLg/Qtvw5wykpiOj8N6m14qysMQ0a'),
+  (2, 'LOCAL', 'other@test.local', '$2a$10$KylY6ZgqZjE8Jhpw0D5co.MZIimyTdRV91Q9dK9vlLDmc94DT5H9G');
+
 INSERT INTO ingredient_master (id, name, category, is_seasoning, is_liquid, density_g_per_ml) VALUES
   (1, '돼지고기', 'GENERAL', 0, 0, NULL),
   (2, '설탕', 'GENERAL', 1, 0, NULL),

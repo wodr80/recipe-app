@@ -1,6 +1,7 @@
 -- recipe-app schema.sql
 -- 출처: 상세 설계 1단계 (recipe-app-detailed-design-1, 24쪽 개정본) DDL 전문
--- 구성: CREATE TABLE 21개 (본문 19 + 부록 cooking_log_evaluation, analysis_feedback)
+-- 구성: CREATE TABLE 22개 (본문 19 + 부록 cooking_log_evaluation, analysis_feedback
+--       + Auth 구현 시 추가한 password_reset_token — 아래 파일 끝 주석 참조)
 --       + 복합 FK용 ALTER TABLE 3건
 -- 대상: MySQL 8 / MariaDB 10.6+ 호환 초안
 
@@ -415,5 +416,27 @@ CREATE TABLE analysis_feedback (
     (analysis_snapshot_id)
     REFERENCES analysis_snapshot (id) ON DELETE RESTRICT,
   CONSTRAINT ck_feedback_helpful CHECK (helpful IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_0900_ai_ci;
+
+-- =====================================================================
+-- 추가 (Auth JWT 구현 단계, 2026-10-23): password_reset_token
+-- 사유: 상세 설계 2단계 Auth 명세는 비밀번호 재설정 토큰의 "API 형태"만 확정하고
+-- 저장소·유효시간은 미확정으로 남겼다. refresh_token과 같은 원칙(원문 저장 금지,
+-- SHA-256 해시만 저장)으로 전용 테이블을 신설한다 — 재설정 토큰을 refresh_token에
+-- 섞으면 교체 발급 로직과 충돌하므로 분리했다. 유효시간 기본값은 30분.
+-- =====================================================================
+CREATE TABLE password_reset_token (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  used_at    DATETIME(6) NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_pwreset_hash (token_hash),
+  KEY idx_pwreset_user (user_id),
+  CONSTRAINT fk_pwreset_user FOREIGN KEY (user_id)
+    REFERENCES users (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COLLATE=utf8mb4_0900_ai_ci;

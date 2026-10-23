@@ -1,5 +1,6 @@
 package com.devnest.recipe.collection;
 
+import com.devnest.recipe.TestAuth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.username=root",
         "spring.datasource.password=",
         "spring.jpa.database-platform=org.hibernate.dialect.MariaDBDialect",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "app.jwt.secret=test-only-jwt-secret-for-integration-tests-0123456789ab"
 })
 @AutoConfigureMockMvc
 class CollectionApiIntegrationTest {
@@ -75,7 +77,7 @@ class CollectionApiIntegrationTest {
     private Resp request(HttpMethod method, long userId, String path, Object body) throws Exception {
         MockHttpServletRequestBuilder builder = MockMvcRequestBuilders.request(method, path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .header("X-User-Id", String.valueOf(userId));
+                .header("Authorization", "Bearer " + TestAuth.accessToken(mvc, om, userId));
         if (body != null) {
             builder.content(om.writeValueAsBytes(body));
         }

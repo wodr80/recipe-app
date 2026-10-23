@@ -1,5 +1,6 @@
 package com.devnest.recipe.recipe;
 
+import com.devnest.recipe.TestAuth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.username=root",
         "spring.datasource.password=",
         "spring.jpa.database-platform=org.hibernate.dialect.MariaDBDialect",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "app.jwt.secret=test-only-jwt-secret-for-integration-tests-0123456789ab"
 })
 @AutoConfigureMockMvc
 class RecipeApiIntegrationTest {
@@ -132,7 +134,7 @@ class RecipeApiIntegrationTest {
         MockHttpServletRequestBuilder builder = MockMvcRequestBuilders.request(method, path)
                 .contentType(MediaType.APPLICATION_JSON);
         if (userId != null) {
-            builder.header("X-User-Id", String.valueOf(userId));
+            builder.header("Authorization", "Bearer " + TestAuth.accessToken(mvc, om, userId));
         }
         if (body != null) {
             builder.content(om.writeValueAsBytes(body));
@@ -402,7 +404,7 @@ class RecipeApiIntegrationTest {
                 .fromPath("/api/v1/recipes").queryParam("q", title).build().encode().toUri();
         Resp listRes = execute(MockMvcRequestBuilders.get(listUri)
                 .contentType(MediaType.APPLICATION_JSON)
-                .header("X-User-Id", String.valueOf(OWNER)));
+                .header("Authorization", "Bearer " + TestAuth.accessToken(mvc, om, OWNER)));
         assertEquals(HttpStatus.OK, listRes.getStatusCode(), "목록 조회 실패: " + listRes.getBody());
         JsonNode list = json(listRes);
         for (JsonNode item : list.get("content")) {

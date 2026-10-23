@@ -417,3 +417,19 @@ CREATE TABLE analysis_feedback (
   CONSTRAINT ck_feedback_helpful CHECK (helpful IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COLLATE=utf8mb4_unicode_ci;
+
+-- 추가 (Auth JWT 구현 단계, 2026-10-23): password_reset_token — schema.sql 끝 주석 참조
+CREATE TABLE password_reset_token (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  used_at    DATETIME(6) NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_pwreset_hash (token_hash),
+  KEY idx_pwreset_user (user_id),
+  CONSTRAINT fk_pwreset_user FOREIGN KEY (user_id)
+    REFERENCES users (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;

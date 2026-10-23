@@ -1,5 +1,6 @@
 package com.devnest.recipe.ingredient;
 
+import com.devnest.recipe.TestAuth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.username=root",
         "spring.datasource.password=",
         "spring.jpa.database-platform=org.hibernate.dialect.MariaDBDialect",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "app.jwt.secret=test-only-jwt-secret-for-integration-tests-0123456789ab"
 })
 @AutoConfigureMockMvc
 class IngredientApiIntegrationTest {
@@ -91,7 +93,7 @@ class IngredientApiIntegrationTest {
 
     private Resp execute(MockHttpServletRequestBuilder builder, Long userId, String q) throws Exception {
         if (userId != null) {
-            builder.header("X-User-Id", String.valueOf(userId));
+            builder.header("Authorization", "Bearer " + TestAuth.accessToken(mvc, om, userId));
         }
         if (q != null) {
             builder.queryParam("q", q);

@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 조리 기록 API (상세 설계 2단계 9~10쪽).
- * 사용자 식별은 임시 X-User-Id 어댑터(CurrentUserProvider)를 그대로 쓴다.
+ * 사용자 식별은 JWT 인증(CurrentUserProvider)을 그대로 쓴다.
  */
 @RestController
 @RequestMapping("/api/v1/cooking-logs")

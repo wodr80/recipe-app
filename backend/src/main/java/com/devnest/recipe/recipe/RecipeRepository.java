@@ -5,6 +5,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -34,4 +35,16 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Recipe r where r.id = :id")
     Optional<Recipe> findByIdForUpdate(@Param("id") Long id);
+
+    /** 마이 탭 요약용 건수 (삭제 제외). */
+    long countByOwner_IdAndDeletedAtIsNull(Long ownerId);
+
+    long countByOwner_IdAndStatusAndDeletedAtIsNull(Long ownerId, String status);
+
+    /** 계정 삭제 요청 시 본인 레시피를 전부 소프트 삭제한다. */
+    @Modifying
+    @Query("update Recipe r set r.deletedAt = :now, r.updatedAt = :now "
+            + "where r.owner.id = :ownerId and r.deletedAt is null")
+    int softDeleteAllByOwnerId(@Param("ownerId") Long ownerId,
+                               @Param("now") java.time.LocalDateTime now);
 }

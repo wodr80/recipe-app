@@ -9,5 +9,34 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  # SMTP(운영: devnest.co.kr 스마트워크). 값은 전부 환경변수로 주입한다.
+  # 이 VM에서는 실제 발송을 검증하지 않는다 (PasswordResetMailSender 주석 참조).
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
 server:
   port: 8080
+
+app:
+  jwt:
+    # 서명 키는 환경변수 JWT_SECRET으로만 주입한다. 코드·설정에 고정 기본값을 두지 않으며,
+    # 비어 있거나 32바이트 미만이면 JwtTokenService가 기동을 거부한다.
+    secret: ${JWT_SECRET:}
+    # 상세 설계 2단계 확정: 액세스 토큰 30분 (TokenResponse.expiresInSec=1800)
+    access-token-ttl-seconds: 1800
+  auth:
+    # 아래 두 값은 상세 설계에서 미확정이라 구현 기본값으로 정했다 (Auth 단계 보고 참조).
+    refresh-token-ttl-days: 14
+    password-reset-ttl-minutes: 30
+  mail:
+    from: ${MAIL_FROM:no-reply@devnest.co.kr}
+    # 재설정 안내 메일에서 확정 화면으로 연결할 베이스 URL (운영 도메인 확정 시 주입)
+    password-reset-base-url: ${APP_BASE_URL:http://localhost:8080}
