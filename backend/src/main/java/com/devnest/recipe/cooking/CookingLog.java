@@ -40,17 +40,24 @@ public class CookingLog {
 
     /**
      * 복합 FK: cooking_log.(recipe_id, recipe_version_id) -&gt; recipe_version.(recipe_id, id).
-     * recipe_id 단독 접근은 아래 읽기 전용 recipeId 필드를 쓴다.
+     * 연관은 전부 읽기 전용으로 두고, recipe_id/recipe_version_id 값의 읽기/쓰기는
+     * 아래 스칼라 필드가 담당한다(Recipe.currentVersion과 같은 패턴: 쓰기 가능한 컬럼이
+     * 한 컬럼에 섞이면 Hibernate가 "mix insertable" 예외를 던진다).
      */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumns({
-            @JoinColumn(name = "recipe_id", referencedColumnName = "recipe_id"),
-            @JoinColumn(name = "recipe_version_id", referencedColumnName = "id")
+            @JoinColumn(name = "recipe_id", referencedColumnName = "recipe_id",
+                    insertable = false, updatable = false),
+            @JoinColumn(name = "recipe_version_id", referencedColumnName = "id",
+                    insertable = false, updatable = false)
     })
     private RecipeVersion recipeVersion;
 
-    @Column(name = "recipe_id", insertable = false, updatable = false)
+    @Column(name = "recipe_id", nullable = false)
     private Long recipeId;
+
+    @Column(name = "recipe_version_id", nullable = false)
+    private Long recipeVersionId;
 
     @Column(name = "cooked_at", nullable = false)
     private LocalDateTime cookedAt;
@@ -64,14 +71,20 @@ public class CookingLog {
     /**
      * 복합 FK: cooking_log.(id, latest_snapshot_id) -&gt; analysis_snapshot.(cooking_log_id, id).
      * Recipe.currentVersion과 같은 패턴이다(결정 4: 포인터로 최신 스냅샷 참조, 스냅샷은 append-only).
+     * 연관은 전부 읽기 전용이고, latest_snapshot_id 값의 읽기/쓰기는 아래 스칼라 필드가 담당한다.
      */
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumns({
             @JoinColumn(name = "id", referencedColumnName = "cooking_log_id",
                     insertable = false, updatable = false),
-            @JoinColumn(name = "latest_snapshot_id", referencedColumnName = "id")
+            @JoinColumn(name = "latest_snapshot_id", referencedColumnName = "id",
+                    insertable = false, updatable = false)
     })
     private AnalysisSnapshot latestSnapshot;
+
+    /** latest_snapshot_id 스칼라. 포인터 값의 읽기/쓰기는 이 필드로 한다. */
+    @Column(name = "latest_snapshot_id")
+    private Long latestSnapshotId;
 
     @Version
     @Column(name = "lock_version", nullable = false)
@@ -94,20 +107,38 @@ public class CookingLog {
     public CookingLog(User owner, RecipeVersion recipeVersion, LocalDateTime cookedAt,
                       BigDecimal mainWeightGActual, String memo) {
         this.owner = owner;
-        this.recipeVersion = recipeVersion;
+        setRecipeVersion(recipeVersion);
         this.cookedAt = cookedAt;
         this.mainWeightGActual = mainWeightGActual;
         this.memo = memo;
     }
 
-    /** latest_snapshot_id 단독 접근용 헬퍼. */
+    /** latest_snapshot_id 단독 접근용 헬퍼. 스칼라 필드가 정본이다. */
     public Long getLatestSnapshotId() {
+        if (latestSnapshotId != null) {
+            return latestSnapshotId;
+        }
         return latestSnapshot != null ? latestSnapshot.getId() : null;
     }
 
-    /** recipe_version_id 단독 접근용 헬퍼. */
+    public void setLatestSnapshotId(Long latestSnapshotId) {
+        this.latestSnapshotId = latestSnapshotId;
+    }
+
+    /** recipe_version_id 단독 접근용 헬퍼. 스칼라 필드가 정본이다. */
     public Long getRecipeVersionId() {
+        if (recipeVersionId != null) {
+            return recipeVersionId;
+        }
         return recipeVersion != null ? recipeVersion.getId() : null;
+    }
+
+    public void setRecipeVersionId(Long recipeVersionId) {
+        this.recipeVersionId = recipeVersionId;
+    }
+
+    public void setRecipeId(Long recipeId) {
+        this.recipeId = recipeId;
     }
 
     public Long getId() { return id; }
@@ -115,7 +146,13 @@ public class CookingLog {
     public void setOwner(User owner) { this.owner = owner; }
     public Long getOwnerId() { return owner != null ? owner.getId() : null; }
     public RecipeVersion getRecipeVersion() { return recipeVersion; }
-    public void setRecipeVersion(RecipeVersion recipeVersion) { this.recipeVersion = recipeVersion; }
+
+    /** 대상 버전 지정은 이 메서드로 한다: 연관 참조와 스칼라 FK 값(recipe_id/recipe_version_id)을 함께 맞춘다. */
+    public void setRecipeVersion(RecipeVersion recipeVersion) {
+        this.recipeVersion = recipeVersion;
+        this.recipeId = recipeVersion != null ? recipeVersion.getRecipeId() : null;
+        this.recipeVersionId = recipeVersion != null ? recipeVersion.getId() : null;
+    }
     public Long getRecipeId() { return recipeId; }
     public LocalDateTime getCookedAt() { return cookedAt; }
     public void setCookedAt(LocalDateTime cookedAt) { this.cookedAt = cookedAt; }
@@ -124,7 +161,12 @@ public class CookingLog {
     public String getMemo() { return memo; }
     public void setMemo(String memo) { this.memo = memo; }
     public AnalysisSnapshot getLatestSnapshot() { return latestSnapshot; }
-    public void setLatestSnapshot(AnalysisSnapshot latestSnapshot) { this.latestSnapshot = latestSnapshot; }
+
+    /** 포인터 교체는 이 메서드로 한다: 연관 참조와 스칼라 FK 값을 함께 맞춘다(실제 쓰기는 스칼라가 담당). */
+    public void setLatestSnapshot(AnalysisSnapshot latestSnapshot) {
+        this.latestSnapshot = latestSnapshot;
+        this.latestSnapshotId = latestSnapshot != null ? latestSnapshot.getId() : null;
+    }
     public Integer getLockVersion() { return lockVersion; }
     public LocalDateTime getDeletedAt() { return deletedAt; }
     public void setDeletedAt(LocalDateTime deletedAt) { this.deletedAt = deletedAt; }

@@ -57,16 +57,24 @@ public class Recipe {
 
     /**
      * 복합 FK: recipe.(id, current_version_id) -&gt; recipe_version.(recipe_id, id).
-     * 첫 번째 JoinColumn은 자기 PK(id)를 recipe_id로 참조시키는 읽기 전용 매핑이고,
-     * current_version_id는 이 연관을 통해 쓴다.
+     * 연관은 전부 읽기 전용(insertable=false, updatable=false)으로 둔다.
+     * 자기 PK(id)가 @Id로 insertable하게 매핑돼 있어 연관 쪽 조인 컬럼에 쓰기 가능한
+     * 컬럼이 섞이면 Hibernate가 "mix insertable" AnnotationException을 던지기 때문이다.
+     * current_version_id 값의 읽기/쓰기는 아래 스칼라 필드(currentVersionId)가 담당하고,
+     * 이 연관은 조회 전용으로만 쓴다.
      */
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumns({
             @JoinColumn(name = "id", referencedColumnName = "recipe_id",
                     insertable = false, updatable = false),
-            @JoinColumn(name = "current_version_id", referencedColumnName = "id")
+            @JoinColumn(name = "current_version_id", referencedColumnName = "id",
+                    insertable = false, updatable = false)
     })
     private RecipeVersion currentVersion;
+
+    /** current_version_id 스칼라. 포인터 값의 읽기/쓰기는 이 필드로 한다. */
+    @Column(name = "current_version_id")
+    private Long currentVersionId;
 
     @Column(name = "current_version_no", nullable = false)
     private Integer currentVersionNo = 0;
@@ -99,9 +107,16 @@ public class Recipe {
         this.status = status;
     }
 
-    /** current_version_id 단독 접근용 헬퍼. */
+    /** current_version_id 단독 접근용 헬퍼. 스칼라 필드가 정본이다. */
     public Long getCurrentVersionId() {
+        if (currentVersionId != null) {
+            return currentVersionId;
+        }
         return currentVersion != null ? currentVersion.getId() : null;
+    }
+
+    public void setCurrentVersionId(Long currentVersionId) {
+        this.currentVersionId = currentVersionId;
     }
 
     public Long getId() { return id; }
@@ -119,7 +134,12 @@ public class Recipe {
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public RecipeVersion getCurrentVersion() { return currentVersion; }
-    public void setCurrentVersion(RecipeVersion currentVersion) { this.currentVersion = currentVersion; }
+
+    /** 포인터 교체는 이 메서드로 한다: 연관 참조와 스칼라 FK 값을 함께 맞춘다(실제 쓰기는 스칼라가 담당). */
+    public void setCurrentVersion(RecipeVersion currentVersion) {
+        this.currentVersion = currentVersion;
+        this.currentVersionId = currentVersion != null ? currentVersion.getId() : null;
+    }
     public Integer getCurrentVersionNo() { return currentVersionNo; }
     public void setCurrentVersionNo(Integer currentVersionNo) { this.currentVersionNo = currentVersionNo; }
     public Integer getLockVersion() { return lockVersion; }

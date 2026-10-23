@@ -4,17 +4,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,17 +32,25 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Recipe API 통합 테스트 (실제 HTTP + 실제 DB recipe_app_test).
+ * Recipe API 통합 테스트 (MockMvc 인메모리 디스패치 + 실제 DB recipe_app_test).
+ * 실제 소켓 HTTP 대신 MockMvc를 쓰는 이유: 이 VM에서는 exec 자식 JVM의 루프백 TCP도
+ * 런타임 가드에 차단돼 TestRestTemplate 요청이 Connection reset으로 실패한다.
+ * MVC 스택·보안 필터 체인·DB(유닉스 소켓)는 실제 구성 그대로 검증한다.
  * 시드: backend/src/test/resources/seed-test.sql
  *   users 1=소유자, 2=타인 / ingredient 1=돼지고기, 2=설탕(TBSP 12g), 3=간장(TBSP 17g), conversion_version=1
  * 각 테스트는 고유 접두사 제목으로 독립 데이터를 만든다.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/recipe_app_test?characterEncoding=UTF-8&serverTimezone=Asia/Seoul",
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
+        // 이 VM에서는 exec 자식 JVM의 TCP가 런타임 가드에 차단되어, 테스트만 MariaDB 유닉스 소켓으로 접속한다.
+        // (운영 application.yaml의 MySQL TCP 설정은 그대로 둔다)
+        "spring.datasource.url=jdbc:mariadb://localhost/recipe_app_test?localSocket=/home/hatch/workspace/recipe-app/db/mariadb.sock",
+        "spring.datasource.driver-class-name=org.mariadb.jdbc.Driver",
         "spring.datasource.username=root",
         "spring.datasource.password=",
+        "spring.jpa.database-platform=org.hibernate.dialect.MariaDBDialect",
         "spring.jpa.hibernate.ddl-auto=validate"
 })
+@AutoConfigureMockMvc
 class RecipeApiIntegrationTest {
 
     private static final long OWNER = 1L;
@@ -49,23 +59,36 @@ class RecipeApiIntegrationTest {
     private static final long SUGAR = 2L;
 
     @Autowired
-    private TestRestTemplate rest;
+    private MockMvc mvc;
 
     @Autowired
     private JdbcTemplate jdbc;
 
     private final ObjectMapper om = new ObjectMapper();
 
-    // ---------- 헬퍼 ----------
+    /** ResponseEntity 대신 쓰는 최소 응답 홀더(상태 + 본문). */
+    private static final class Resp {
+        private final HttpStatus status;
+        private final String body;
 
-    private HttpHeaders headers(long userId) {
-        HttpHeaders h = new HttpHeaders();
-        h.setContentType(MediaType.APPLICATION_JSON);
-        h.set("X-User-Id", String.valueOf(userId));
-        return h;
+        Resp(int status, String body) {
+            this.status = HttpStatus.valueOf(status);
+            this.body = body;
+        }
+
+        HttpStatus getStatusCode() { return status; }
+        String getBody() { return body; }
     }
 
-    private JsonNode json(ResponseEntity<String> res) throws Exception {
+    // ---------- 헬퍼 ----------
+
+    private Resp execute(MockHttpServletRequestBuilder builder) throws Exception {
+        MvcResult result = mvc.perform(builder).andReturn();
+        return new Resp(result.getResponse().getStatus(),
+                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private JsonNode json(Resp res) throws Exception {
         assertNotNull(res.getBody(), "응답 본문이 null: status=" + res.getStatusCode());
         return om.readTree(res.getBody());
     }
@@ -104,25 +127,44 @@ class RecipeApiIntegrationTest {
                 "steps", List.of(Map.of("stepNo", 1, "content", "돼지고기를 볶는다")));
     }
 
-    private ResponseEntity<String> post(long userId, String path, Object body) {
-        return rest.exchange(path, HttpMethod.POST,
-                new HttpEntity<>(body, headers(userId)), String.class);
+    private MockHttpServletRequestBuilder request(HttpMethod method, String path, Long userId,
+                                                    Object body) throws Exception {
+        MockHttpServletRequestBuilder builder = MockMvcRequestBuilders.request(method, path)
+                .contentType(MediaType.APPLICATION_JSON);
+        if (userId != null) {
+            builder.header("X-User-Id", String.valueOf(userId));
+        }
+        if (body != null) {
+            builder.content(om.writeValueAsBytes(body));
+        }
+        return builder;
     }
 
-    private ResponseEntity<String> get(long userId, String path) {
-        return rest.exchange(path, HttpMethod.GET,
-                new HttpEntity<>(headers(userId)), String.class);
+    private Resp post(long userId, String path, Object body) throws Exception {
+        return execute(request(HttpMethod.POST, path, userId, body));
+    }
+
+    private Resp get(long userId, String path) throws Exception {
+        return execute(request(HttpMethod.GET, path, userId, null));
+    }
+
+    private Resp patch(long userId, String path, Object body) throws Exception {
+        return execute(request(HttpMethod.PATCH, path, userId, body));
+    }
+
+    private Resp delete(long userId, String path) throws Exception {
+        return execute(request(HttpMethod.DELETE, path, userId, null));
     }
 
     /** 생성하고 id를 돌려준다 (201 검증 포함). */
     private long createRecipe(long userId, String title) throws Exception {
-        ResponseEntity<String> res = post(userId, "/api/v1/recipes", createBody(title));
+        Resp res = post(userId, "/api/v1/recipes", createBody(title));
         assertEquals(HttpStatus.CREATED, res.getStatusCode(), "생성 실패: " + res.getBody());
         return json(res).get("id").asLong();
     }
 
     private JsonNode detail(long userId, long id) throws Exception {
-        ResponseEntity<String> res = get(userId, "/api/v1/recipes/" + id);
+        Resp res = get(userId, "/api/v1/recipes/" + id);
         assertEquals(HttpStatus.OK, res.getStatusCode(), "상세 조회 실패: " + res.getBody());
         return json(res);
     }
@@ -130,8 +172,8 @@ class RecipeApiIntegrationTest {
     // ---------- 케이스 0: 무인증 401 ----------
 
     @Test
-    void case0_noHeader_returns401() {
-        ResponseEntity<String> res = rest.getForEntity("/api/v1/recipes", String.class);
+    void case0_noHeader_returns401() throws Exception {
+        Resp res = execute(request(HttpMethod.GET, "/api/v1/recipes", null, null));
         assertEquals(HttpStatus.UNAUTHORIZED, res.getStatusCode(), "본문: " + res.getBody());
     }
 
@@ -140,7 +182,7 @@ class RecipeApiIntegrationTest {
     @Test
     void case1_createThenDetail() throws Exception {
         String title = uniq("IT-CASE1-제육볶음");
-        ResponseEntity<String> created = post(OWNER, "/api/v1/recipes", createBody(title));
+        Resp created = post(OWNER, "/api/v1/recipes", createBody(title));
         assertEquals(HttpStatus.CREATED, created.getStatusCode(), "본문: " + created.getBody());
         JsonNode body = json(created);
         assertEquals(title, body.get("title").asText());
@@ -187,7 +229,7 @@ class RecipeApiIntegrationTest {
         String title = uniq("IT-CASE2-버전증가");
         long id = createRecipe(OWNER, title);
 
-        ResponseEntity<String> confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
+        Resp confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
         assertEquals(HttpStatus.OK, confirmed.getStatusCode(), "confirm 실패: " + confirmed.getBody());
         JsonNode confirmedBody = json(confirmed);
         assertEquals("READY", confirmedBody.get("status").asText());
@@ -196,11 +238,11 @@ class RecipeApiIntegrationTest {
         JsonNode before = detail(OWNER, id);
         int lockVersion = before.get("lockVersion").asInt();
 
-        ResponseEntity<String> v2 = post(OWNER, "/api/v1/recipes/" + id + "/versions", versionBody(lockVersion));
+        Resp v2 = post(OWNER, "/api/v1/recipes/" + id + "/versions", versionBody(lockVersion));
         assertEquals(HttpStatus.CREATED, v2.getStatusCode(), "버전 생성 실패: " + v2.getBody());
         assertEquals(2, json(v2).get("currentVersionNo").asInt());
 
-        ResponseEntity<String> versionsRes = get(OWNER, "/api/v1/recipes/" + id + "/versions");
+        Resp versionsRes = get(OWNER, "/api/v1/recipes/" + id + "/versions");
         assertEquals(HttpStatus.OK, versionsRes.getStatusCode(), "버전 목록 실패: " + versionsRes.getBody());
         JsonNode versions = json(versionsRes);
         assertTrue(versions.isArray(), "버전 목록이 배열 아님: " + versions);
@@ -221,7 +263,7 @@ class RecipeApiIntegrationTest {
     void case3_concurrentVersionCreate() throws Exception {
         String title = uniq("IT-CASE3-동시버전");
         long id = createRecipe(OWNER, title);
-        ResponseEntity<String> confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
+        Resp confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
         assertEquals(HttpStatus.OK, confirmed.getStatusCode(), "confirm 실패: " + confirmed.getBody());
 
         int lockVersion = detail(OWNER, id).get("lockVersion").asInt();
@@ -236,7 +278,7 @@ class RecipeApiIntegrationTest {
                 futures.add(pool.submit(() -> {
                     ready.countDown();
                     start.await(10, TimeUnit.SECONDS);
-                    ResponseEntity<String> r = post(OWNER, "/api/v1/recipes/" + id + "/versions", body);
+                    Resp r = post(OWNER, "/api/v1/recipes/" + id + "/versions", body);
                     return r.getStatusCode().value();
                 }));
             }
@@ -271,23 +313,21 @@ class RecipeApiIntegrationTest {
     void case4_otherUserGets404() throws Exception {
         String title = uniq("IT-CASE4-타인접근");
         long id = createRecipe(OWNER, title);
-        ResponseEntity<String> confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
+        Resp confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
         assertEquals(HttpStatus.OK, confirmed.getStatusCode(), "confirm 실패: " + confirmed.getBody());
         int lockVersion = detail(OWNER, id).get("lockVersion").asInt();
 
-        ResponseEntity<String> getRes = get(OTHER, "/api/v1/recipes/" + id);
+        Resp getRes = get(OTHER, "/api/v1/recipes/" + id);
         assertEquals(HttpStatus.NOT_FOUND, getRes.getStatusCode(), "타인 GET: " + getRes.getBody());
 
-        ResponseEntity<String> patchRes = rest.exchange("/api/v1/recipes/" + id, HttpMethod.PATCH,
-                new HttpEntity<>(Map.<String, Object>of("title", "남의것수정", "lockVersion", lockVersion), headers(OTHER)),
-                String.class);
+        Resp patchRes = patch(OTHER, "/api/v1/recipes/" + id,
+                Map.<String, Object>of("title", "남의것수정", "lockVersion", lockVersion));
         assertEquals(HttpStatus.NOT_FOUND, patchRes.getStatusCode(), "타인 PATCH: " + patchRes.getBody());
 
-        ResponseEntity<String> versionRes = post(OTHER, "/api/v1/recipes/" + id + "/versions", versionBody(lockVersion));
+        Resp versionRes = post(OTHER, "/api/v1/recipes/" + id + "/versions", versionBody(lockVersion));
         assertEquals(HttpStatus.NOT_FOUND, versionRes.getStatusCode(), "타인 POST versions: " + versionRes.getBody());
 
-        ResponseEntity<String> deleteRes = rest.exchange("/api/v1/recipes/" + id, HttpMethod.DELETE,
-                new HttpEntity<>(headers(OTHER)), String.class);
+        Resp deleteRes = delete(OTHER, "/api/v1/recipes/" + id);
         assertEquals(HttpStatus.NOT_FOUND, deleteRes.getStatusCode(), "타인 DELETE: " + deleteRes.getBody());
 
         // 소유자 데이터는 영향 없어야 한다
@@ -315,7 +355,7 @@ class RecipeApiIntegrationTest {
     void case6_draftWithoutWeight_confirmBlockedUntilWeightFilled() throws Exception {
         String title = uniq("IT-CASE6-중량없는초안");
         // 1) 중량 없는 초안 생성 -> 201, DRAFT, draftVersion.mainWeightG는 null
-        ResponseEntity<String> created = post(OWNER, "/api/v1/recipes", createBodyWithoutWeight(title));
+        Resp created = post(OWNER, "/api/v1/recipes", createBodyWithoutWeight(title));
         assertEquals(HttpStatus.CREATED, created.getStatusCode(), "중량 없는 초안 생성 실패: " + created.getBody());
         JsonNode body = json(created);
         assertEquals("DRAFT", body.get("status").asText());
@@ -324,7 +364,7 @@ class RecipeApiIntegrationTest {
         long id = body.get("id").asLong();
 
         // 2) 그 상태로 confirm -> 400 MAIN_WEIGHT_REQUIRED + details, 상태 전이 없음
-        ResponseEntity<String> blocked = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
+        Resp blocked = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
         assertEquals(HttpStatus.BAD_REQUEST, blocked.getStatusCode(), "confirm 차단 실패: " + blocked.getBody());
         JsonNode err = json(blocked);
         assertEquals("MAIN_WEIGHT_REQUIRED", err.get("code").asText(), "에러 코드: " + err);
@@ -338,7 +378,7 @@ class RecipeApiIntegrationTest {
         int updated = jdbc.update(
                 "UPDATE recipe_version SET main_weight_g = 300 WHERE recipe_id = ? AND version_no = 0", id);
         assertEquals(1, updated, "초안 중량 채우기 실패");
-        ResponseEntity<String> confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
+        Resp confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
         assertEquals(HttpStatus.OK, confirmed.getStatusCode(), "중량 채운 뒤 confirm 실패: " + confirmed.getBody());
         JsonNode confirmedBody = json(confirmed);
         assertEquals("READY", confirmedBody.get("status").asText());
@@ -352,17 +392,17 @@ class RecipeApiIntegrationTest {
         String title = uniq("IT-CASE5-삭제대상");
         long id = createRecipe(OWNER, title);
 
-        ResponseEntity<String> deleteRes = rest.exchange("/api/v1/recipes/" + id, HttpMethod.DELETE,
-                new HttpEntity<>(headers(OWNER)), String.class);
+        Resp deleteRes = delete(OWNER, "/api/v1/recipes/" + id);
         assertEquals(HttpStatus.NO_CONTENT, deleteRes.getStatusCode(), "DELETE: " + deleteRes.getBody());
 
-        ResponseEntity<String> getRes = get(OWNER, "/api/v1/recipes/" + id);
+        Resp getRes = get(OWNER, "/api/v1/recipes/" + id);
         assertEquals(HttpStatus.NOT_FOUND, getRes.getStatusCode(), "삭제 후 GET: " + getRes.getBody());
 
         java.net.URI listUri = org.springframework.web.util.UriComponentsBuilder
                 .fromPath("/api/v1/recipes").queryParam("q", title).build().encode().toUri();
-        ResponseEntity<String> listRes = rest.exchange(listUri, HttpMethod.GET,
-                new HttpEntity<>(headers(OWNER)), String.class);
+        Resp listRes = execute(MockMvcRequestBuilders.get(listUri)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-User-Id", String.valueOf(OWNER)));
         assertEquals(HttpStatus.OK, listRes.getStatusCode(), "목록 조회 실패: " + listRes.getBody());
         JsonNode list = json(listRes);
         for (JsonNode item : list.get("content")) {

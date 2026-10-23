@@ -30,7 +30,7 @@ public class RefreshToken {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(name = "token_hash", nullable = false, length = 64)
+    @Column(name = "token_hash", nullable = false, columnDefinition = "CHAR(64)")
     private String tokenHash;
 
     @Column(name = "expires_at", nullable = false)

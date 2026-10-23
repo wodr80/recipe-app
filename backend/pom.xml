@@ -53,6 +53,20 @@
             <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 테스트 전용: 이 VM에서 JVM TCP가 차단되어 MariaDB 유닉스 소켓으로 접속한다.
+             Connector/J 3.5.x의 유닉스 소켓 구현은 JNA(com.sun.jna)를 사용하므로 jna를 함께 둔다. -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <version>3.5.11</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna</artifactId>
+            <version>5.19.1</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
