@@ -395,13 +395,53 @@ public class CookingLogTxService {
         return new EvaluationResponse(logId, req.taste(), req.verdict(), items);
     }
 
+    // ---------- TasteAnalysis 도메인에서 쓰는 분석 진입점 ----------
+
+    /**
+     * 재분석 (상세 설계 2단계 11쪽): 현재 ACTIVE 계수 세트와 최신 환산으로 다시 계산해
+     * 새 스냅샷 INSERT + 포인터 교체를 수행한다. 동시 재분석의 경합은 CookingLog의
+     * 낙관적 락(@Version)이 flush/커밋 시점에 OptimisticLockingFailureException으로 드러나며,
+     * 호출측(오케스트레이터)이 409 VERSION_CONFLICT로 변환한다 (결정 4).
+     */
+    @Transactional
+    public AnalysisResult reanalyzeOwnedLog(Long userId, Long logId) {
+        requireUser(userId);
+        CookingLog log = requireOwnedLog(logId, userId);
+        RecipeVersion version = versionRepository.findById(log.getRecipeVersionId())
+                .orElseThrow(() -> new NotFoundException("기준 버전을 찾을 수 없습니다."));
+        return analyzeAndSnap(log, version).result();
+    }
+
+    /**
+     * 차단된 스냅샷의 비율·변경 조미료 복원용 재계산 (저장하지 않는다).
+     * 입력은 기록에 현재 저장된 기준 버전 재료와 실제 재료다.
+     */
+    @Transactional(readOnly = true)
+    public AnalysisResult recomputeForRestore(Long userId, Long logId) {
+        requireUser(userId);
+        CookingLog log = requireOwnedLog(logId, userId);
+        RecipeVersion version = versionRepository.findById(log.getRecipeVersionId())
+                .orElseThrow(() -> new NotFoundException("기준 버전을 찾을 수 없습니다."));
+        return computeAnalysis(log, version).result();
+    }
+
     // ---------- 분석 실행 ----------
 
-    private record AnalysisOutcome(AnalysisResult result) {
+    private record AnalysisOutcome(AnalysisResult result, SideInput base, SideInput actual,
+                                   Integer coefficientSetVersion, Integer conversionVersion) {
     }
 
     /** 기준 버전 vs 실제 재료로 분석을 실행하고 스냅샷 저장 + 포인터 교체를 수행한다. */
     private AnalysisOutcome analyzeAndSnap(CookingLog log, RecipeVersion version) {
+        AnalysisOutcome outcome = computeAnalysis(log, version);
+        analysisSnapshotService.storeAndPoint(log, outcome.result(),
+                outcome.base(), outcome.actual(),
+                outcome.coefficientSetVersion(), outcome.conversionVersion());
+        return outcome;
+    }
+
+    /** 기준 버전 vs 실제 재료를 현재 프로파일(ACTIVE 계수·최신 환산)로 계산만 한다. */
+    private AnalysisOutcome computeAnalysis(CookingLog log, RecipeVersion version) {
         List<RecipeIngredient> baseRows =
                 recipeIngredientRepository.findByRecipeVersion_IdOrderBySortOrderAscIdAsc(version.getId());
         List<CookingLogIngredient> actualRows =
@@ -429,9 +469,8 @@ public class CookingLogTxService {
                 .toList());
 
         AnalysisResult result = tasteAnalysisService.analyze(base, actual);
-        analysisSnapshotService.storeAndPoint(log, result, base, actual,
+        return new AnalysisOutcome(result, base, actual,
                 bundle.coefficientSetVersion(), bundle.conversionVersion());
-        return new AnalysisOutcome(result);
     }
 
     private record ProfileBundle(Map<Long, IngredientProfile> profiles,
