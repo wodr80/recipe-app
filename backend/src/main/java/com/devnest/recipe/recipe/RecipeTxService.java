@@ -16,6 +16,7 @@ import com.devnest.recipe.recipe.RecipeDtos.IngredientInput;
 import com.devnest.recipe.recipe.RecipeDtos.PageResponse;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeCreateRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeDetailResponse;
+import com.devnest.recipe.recipe.RecipeDtos.RecipeDraftUpsertRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipePatchRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeResponse;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeVersionCreateRequest;
@@ -314,6 +315,92 @@ public class RecipeTxService {
     private void assertVersionCreatable(Recipe recipe, Integer lockVersion) {
         if (!"READY".equals(recipe.getStatus())) {
             throw new InvalidStateException("READY 상태의 레시피만 개정할 수 있습니다.", recipe.getStatus());
+        }
+        if (!lockVersion.equals(recipe.getLockVersion())) {
+            throw new VersionConflictException("다른 곳에서 먼저 수정됐습니다. lockVersion이 일치하지 않습니다.");
+        }
+    }
+
+    // ---------- 초안 저장 (draft upsert, SC-09 연결) ----------
+
+    /** 사전 검사(읽기 전용): 상태·lockVersion 불일치는 재시도 없이 즉시 실패시킨다 (createVersion과 동일 정책). */
+    @Transactional(readOnly = true)
+    public void checkDraftUpdatable(Long userId, Long recipeId, Integer lockVersion) {
+        requireUser(userId);
+        if (lockVersion == null) {
+            throw new ValidationFailedException("lockVersion", "lockVersion is required");
+        }
+        Recipe recipe = requireOwnedRecipe(recipeId, userId);
+        assertDraftUpdatable(recipe, lockVersion);
+    }
+
+    /**
+     * PUT /recipes/{id}/draft: DRAFT 레시피의 초안 버전(version_no=0)을 upsert한다.
+     * URL 수집 레시피는 start-structuring 후에도 초안 행이 없어 이 경로가 생성까지 담당한다.
+     * 레시피 행 자체는 건드리지 않으므로 Recipe.lockVersion은 변하지 않는다
+     * (초안 내용은 recipe_version 행에만 있고, 충돌 검사는 요청 lockVersion과 현재값의 대조로 한다).
+     */
+    @Transactional
+    public RecipeDetailResponse saveDraft(Long userId, Long recipeId, RecipeDraftUpsertRequest req) {
+        Recipe recipe = recipeRepository.findByIdForUpdate(recipeId)
+                .orElseThrow(() -> NotFoundException.recipe(recipeId));
+        assertOwnedAndAlive(recipe, userId);
+        if (req.lockVersion() == null) {
+            throw new ValidationFailedException("lockVersion", "lockVersion is required");
+        }
+        assertDraftUpdatable(recipe, req.lockVersion());
+
+        Map<String, Object> errors = new LinkedHashMap<>();
+        validateVersionContent(req.category(), req.mainIngredientId(), req.mainWeightG(), req.servingCount(),
+                req.ingredients(), req.steps(), errors);
+        // B안 (2026-10-23 확정): 초안 저장은 확정용 중량 강제(MAIN_WEIGHT_REQUIRED)를 적용하지 않는다.
+        // STIR_FRY_GRILL이어도 중량 없이 저장하고, 차단은 confirm 시점(assertConfirmable)에만 한다.
+        if (!errors.isEmpty()) {
+            throw new ValidationFailedException(errors);
+        }
+
+        IngredientMaster mainIngredient = req.mainIngredientId() != null
+                ? ingredientMasterRepository.findById(req.mainIngredientId()).orElse(null) : null;
+        RecipeVersion draft = versionRepository.findByRecipe_IdAndVersionNo(recipeId, 0).orElse(null);
+        if (draft == null) {
+            // 생성 경로: create와 동일하게 denominatorType="MAIN_100G"로 초안을 만든다.
+            draft = RecipeVersion.builder()
+                    .recipe(recipe)
+                    .versionNo(0)
+                    .category(req.category())
+                    .denominatorType("MAIN_100G")
+                    .mainIngredient(mainIngredient)
+                    .mainWeightG(req.mainWeightG())
+                    .servingCount(req.servingCount())
+                    .confirmedAt(LocalDateTime.now())
+                    .build();
+            draft = versionRepository.saveAndFlush(draft);
+            List<Long> unconvertible = saveContents(draft, req.ingredients(), req.steps());
+            recipeRepository.flush();
+            return buildDetail(recipe, unconvertible);
+        }
+
+        // 교체 경로: RecipeVersion 불변 설계를 유지하기 위해 내용 필드는 벌크 업데이트로 바꾼다 (confirmDraft와 동일 방식).
+        int updated = versionRepository.updateDraftContent(draft.getId(), req.category(), mainIngredient,
+                req.mainWeightG(), req.servingCount());
+        if (updated != 1) {
+            throw new ObjectOptimisticLockingFailureException(RecipeVersion.class.getName(), draft.getId());
+        }
+        // updateDraftContent의 clearAutomatically로 영속성 컨텍스트가 비워졌으므로 락 조회로 다시 읽는다 (confirm과 동일).
+        Recipe reloaded = recipeRepository.findByIdForUpdate(recipeId)
+                .orElseThrow(() -> NotFoundException.recipe(recipeId));
+        RecipeVersion reloadedDraft = versionRepository.findById(draft.getId())
+                .orElseThrow(() -> new NotFoundException("초안 버전을 찾을 수 없습니다."));
+        ingredientRepository.deleteAllByRecipeVersionId(reloadedDraft.getId());
+        stepRepository.deleteAllByRecipeVersionId(reloadedDraft.getId());
+        List<Long> unconvertible = saveContents(reloadedDraft, req.ingredients(), req.steps());
+        recipeRepository.flush();
+        return buildDetail(reloaded, unconvertible);
+    }
+
+    private void assertDraftUpdatable(Recipe recipe, Integer lockVersion) {
+        if (!"DRAFT".equals(recipe.getStatus())) {
+            throw new InvalidStateException("DRAFT 상태의 레시피만 초안을 저장할 수 있습니다.", recipe.getStatus());
         }
         if (!lockVersion.equals(recipe.getLockVersion())) {
             throw new VersionConflictException("다른 곳에서 먼저 수정됐습니다. lockVersion이 일치하지 않습니다.");

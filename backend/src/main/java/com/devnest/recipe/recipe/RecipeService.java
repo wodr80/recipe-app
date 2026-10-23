@@ -5,6 +5,7 @@ import com.devnest.recipe.common.VersionCreateConflictException;
 import com.devnest.recipe.recipe.RecipeDtos.PageResponse;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeCreateRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeDetailResponse;
+import com.devnest.recipe.recipe.RecipeDtos.RecipeDraftUpsertRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipePatchRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeResponse;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeVersionCreateRequest;
@@ -82,6 +83,23 @@ public class RecipeService {
 
     public VersionDetail getVersion(Long userId, Long recipeId, Integer versionNo) {
         return tx.getVersion(userId, recipeId, versionNo);
+    }
+
+    public RecipeDetailResponse saveDraft(Long userId, Long recipeId, RecipeDraftUpsertRequest req) {
+        // 사전 검사: DRAFT가 아니거나 요청 lockVersion이 낡았으면 재시도 없이 즉시 실패한다.
+        tx.checkDraftUpdatable(userId, recipeId, req.lockVersion());
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            try {
+                return tx.saveDraft(userId, recipeId, req);
+            } catch (OptimisticLockingFailureException | PessimisticLockingFailureException
+                     | DataIntegrityViolationException e) {
+                if (attempt == MAX_ATTEMPTS) {
+                    throw new VersionCreateConflictException(
+                            "초안 저장 중 경합이 반복되어 실패했습니다. 잠시 후 다시 시도해 주세요.");
+                }
+            }
+        }
+        throw new VersionCreateConflictException("초안 저장 중 경합이 반복되어 실패했습니다.");
     }
 
     public RecipeDetailResponse createVersion(Long userId, Long recipeId, RecipeVersionCreateRequest req) {

@@ -10,6 +10,7 @@ import com.devnest.recipe.cooking.CookingLogService;
 import com.devnest.recipe.recipe.RecipeDtos.PageResponse;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeCreateRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeDetailResponse;
+import com.devnest.recipe.recipe.RecipeDtos.RecipeDraftUpsertRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipePatchRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeResponse;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeVersionCreateRequest;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -97,6 +99,17 @@ public class RecipeController {
         Long userId = currentUserProvider.currentUserId();
         recipeService.delete(userId, id);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 초안 버전(version_no=0) upsert (SC-09 구조화 저장 연결용).
+     * DRAFT에서만 허용하고, 초안이 없으면 생성한다. 확정용 중량 강제는 적용하지 않는다 (B안).
+     */
+    @PutMapping("/{id}/draft")
+    public RecipeDetailResponse saveDraft(@PathVariable Long id,
+                                          @Valid @RequestBody RecipeDraftUpsertRequest req) {
+        Long userId = currentUserProvider.currentUserId();
+        return recipeService.saveDraft(userId, id, req);
     }
 
     @PostMapping("/{id}/confirm")

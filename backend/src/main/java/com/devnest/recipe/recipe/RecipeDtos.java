@@ -73,6 +73,22 @@ public final class RecipeDtos {
     ) {
     }
 
+    /**
+     * PUT /recipes/{id}/draft 본문. 초안 버전(version_no=0) upsert용으로
+     * RecipeVersionCreateRequest와 같은 필드 구성을 쓴다. lockVersion 필수.
+     * 확정(confirm)용 중량 강제 규칙은 적용하지 않는다 (B안: 차단은 confirm 시점).
+     */
+    public record RecipeDraftUpsertRequest(
+            Integer lockVersion,
+            String category,
+            Long mainIngredientId,
+            BigDecimal mainWeightG,
+            BigDecimal servingCount,
+            @Valid List<IngredientInput> ingredients,
+            @Valid List<StepInput> steps
+    ) {
+    }
+
     // ---------- 응답 ----------
 
     public record IngredientDetail(
