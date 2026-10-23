@@ -15,6 +15,14 @@
   의존성은 curl로 `~/workspace/tools/m2repo`에 미리 받아 두었고, 빌드는 오프라인으로 돌린다:
   `mvn -o -Dmaven.repo.local=~/workspace/tools/m2repo test`
 
+## 임시 인증: X-User-Id 헤더 (JWT 구현 시 교체)
+
+JWT 인증(결정 6)이 아직 구현되지 않아, Recipe API는 임시 인증 어댑터로 동작한다.
+
+- 요청 헤더 `X-User-Id: <users.id 숫자>`를 보내면 그 사용자로 인증된 것으로 취급한다 (`auth/XUserIdAuthFilter`).
+- 헤더가 없거나 숫자가 아니면 인증 없음으로 취급해 `401 UNAUTHORIZED`(ErrorResponse JSON)를 반환한다.
+- 서비스 계층은 `auth/CurrentUserProvider`로만 현재 사용자 id를 가져간다. JWT 구현 시 필터와 이 구현체만 교체하면 된다.
+
 ## 검증 결과 (2026-10-23)
 - DDL: MariaDB 10.11.14에서 21개 테이블 생성, 오류 0건 (원본은 MySQL 8 전용 collation에서만 실패 — 방언 차이)
 - 무결성 프로브 4건 전부 통과 (복합 FK 2건, UNIQUE 2건)

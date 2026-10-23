@@ -1,0 +1,140 @@
+package com.devnest.recipe.recipe;
+
+import com.devnest.recipe.auth.CurrentUserProvider;
+import com.devnest.recipe.common.ValidationFailedException;
+import com.devnest.recipe.recipe.RecipeDtos.PageResponse;
+import com.devnest.recipe.recipe.RecipeDtos.RecipeCreateRequest;
+import com.devnest.recipe.recipe.RecipeDtos.RecipeDetailResponse;
+import com.devnest.recipe.recipe.RecipeDtos.RecipePatchRequest;
+import com.devnest.recipe.recipe.RecipeDtos.RecipeResponse;
+import com.devnest.recipe.recipe.RecipeDtos.RecipeVersionCreateRequest;
+import com.devnest.recipe.recipe.RecipeDtos.VersionDetail;
+import com.devnest.recipe.recipe.RecipeDtos.VersionSummary;
+import jakarta.validation.Valid;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Set;
+
+/** Recipe / RecipeVersion API (베이스 /api/v1). 소유자 검증은 서비스에서 수행해 타인·삭제·없음을 404로 은닉한다. */
+@RestController
+@RequestMapping("/api/v1/recipes")
+public class RecipeController {
+
+    private static final Set<String> SORT_FIELDS = Set.of("updatedAt", "createdAt", "title");
+
+    private final RecipeService recipeService;
+    private final CurrentUserProvider currentUserProvider;
+
+    public RecipeController(RecipeService recipeService, CurrentUserProvider currentUserProvider) {
+        this.recipeService = recipeService;
+        this.currentUserProvider = currentUserProvider;
+    }
+
+    @PostMapping
+    public ResponseEntity<RecipeDetailResponse> create(@Valid @RequestBody RecipeCreateRequest req) {
+        Long userId = currentUserProvider.currentUserId();
+        return ResponseEntity.status(HttpStatus.CREATED).body(recipeService.create(userId, req));
+    }
+
+    @GetMapping
+    public PageResponse<RecipeResponse> list(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String tag,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String sort) {
+        Long userId = currentUserProvider.currentUserId();
+        if (status != null && !Recipe.STATUSES.contains(status)) {
+            throw new ValidationFailedException("status", "must be one of URL_ONLY, DRAFT, READY");
+        }
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, parseSort(sort));
+        return recipeService.list(userId, q, status, tag, pageable);
+    }
+
+    @GetMapping("/{id}")
+    public RecipeDetailResponse get(@PathVariable Long id) {
+        Long userId = currentUserProvider.currentUserId();
+        return recipeService.getDetail(userId, id);
+    }
+
+    @PatchMapping("/{id}")
+    public RecipeResponse patch(@PathVariable Long id, @Valid @RequestBody RecipePatchRequest req) {
+        Long userId = currentUserProvider.currentUserId();
+        return recipeService.patch(userId, id, req);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        Long userId = currentUserProvider.currentUserId();
+        recipeService.delete(userId, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/confirm")
+    public RecipeDetailResponse confirm(@PathVariable Long id) {
+        Long userId = currentUserProvider.currentUserId();
+        return recipeService.confirm(userId, id);
+    }
+
+    @GetMapping("/{id}/versions")
+    public List<VersionSummary> listVersions(@PathVariable Long id) {
+        Long userId = currentUserProvider.currentUserId();
+        return recipeService.listVersions(userId, id);
+    }
+
+    @GetMapping("/{id}/versions/{versionNo}")
+    public VersionDetail getVersion(@PathVariable Long id, @PathVariable Integer versionNo) {
+        Long userId = currentUserProvider.currentUserId();
+        return recipeService.getVersion(userId, id, versionNo);
+    }
+
+    @PostMapping("/{id}/versions")
+    public ResponseEntity<RecipeDetailResponse> createVersion(@PathVariable Long id,
+                                                              @Valid @RequestBody RecipeVersionCreateRequest req) {
+        Long userId = currentUserProvider.currentUserId();
+        return ResponseEntity.status(HttpStatus.CREATED).body(recipeService.createVersion(userId, id, req));
+    }
+
+    /** sort=필드[,asc|desc]. 기본은 updatedAt desc. 지원 필드 외 값은 400 VALIDATION_FAILED. */
+    private Sort parseSort(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return Sort.by(Sort.Direction.DESC, "updatedAt");
+        }
+        String[] parts = sort.split(",");
+        String field = parts[0].trim();
+        if (!SORT_FIELDS.contains(field)) {
+            throw new ValidationFailedException("sort", "sort field must be one of updatedAt, createdAt, title");
+        }
+        Sort.Direction direction = Sort.Direction.DESC;
+        if (parts.length > 1 && !parts[1].isBlank()) {
+            String dir = parts[1].trim();
+            if ("asc".equalsIgnoreCase(dir)) {
+                direction = Sort.Direction.ASC;
+            } else if ("desc".equalsIgnoreCase(dir)) {
+                direction = Sort.Direction.DESC;
+            } else {
+                throw new ValidationFailedException("sort", "sort direction must be asc or desc");
+            }
+        } else if ("title".equals(field)) {
+            direction = Sort.Direction.ASC;
+        }
+        return Sort.by(direction, field);
+    }
+}
