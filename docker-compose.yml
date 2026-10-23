@@ -14,6 +14,9 @@ services:
       MYSQL_DATABASE: recipe_app
       MYSQL_USER: recipe
       MYSQL_PASSWORD: recipe_dev_pw
+      # mysql 클라이언트는 로케일로 접속 문자셋을 정한다. LANG이 없으면 latin1이 되어
+      # initdb 시드와 `docker compose exec mysql mysql ...` 조회에서 한글이 깨진다.
+      LANG: C.UTF-8
     # schema.sql의 utf8mb4_0900_ai_ci collation은 MySQL 8 기본값이라 별도 지정이 필요 없다.
     volumes:
       - mysql-data:/var/lib/mysql

@@ -21,6 +21,11 @@
 --   - 간장 큰술 환산은 v1.2 초안표의 15g을 쓴다. 통합 테스트 시드의 17g·짠맛 계수 10은
 --     테스트 전용 픽스처 값이라 여기서는 쓰지 않는다.
 
+-- 이 파일은 docker-entrypoint-initdb.d 등에서 mysql 클라이언트로 실행된다. 클라이언트 접속 문자셋이
+-- latin1이면 한글 리터럴이 이중 인코딩되어 저장되고(돼지고기 -> 12자), JDBC(UTF-8) 검색이 매칭되지 않는다.
+-- 어떤 클라이언트로 실행하든 UTF-8로 해석되도록 세션 문자셋을 고정한다.
+SET NAMES utf8mb4;
+
 INSERT INTO ingredient_master (id, name, category, is_seasoning, is_liquid, density_g_per_ml) VALUES
   (1, '돼지고기', 'GENERAL', 0, 0, NULL),
   (2, '설탕', 'GENERAL', 1, 0, NULL),
