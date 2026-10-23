@@ -93,10 +93,9 @@ public class RecipeTxService {
         }
         validateVersionContent(req.category(), req.mainIngredientId(), req.mainWeightG(), req.servingCount(),
                 req.ingredients(), req.steps(), errors);
-        // DDL CHECK(ck_version_ready_main)가 초안 행 자체를 막으므로 생성 시점에 먼저 거른다.
-        if ("STIR_FRY_GRILL".equals(req.category()) && req.mainWeightG() == null) {
-            errors.put("mainWeightG", "mainWeightG is required for STIR_FRY_GRILL");
-        }
+        // B안 (2026-10-23 확정): 초안(version_no=0)은 주재료 중량 없이 저장 허용.
+        // 중량 강제는 확정(confirm) 시점에만 한다 (assertConfirmable 참조).
+        // DDL ck_version_ready_main도 version_no>=1(확정본)에만 조건부로 강제한다.
         validateTagNames(req.tags(), errors);
         if (!errors.isEmpty()) {
             throw new ValidationFailedException(errors);

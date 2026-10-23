@@ -110,8 +110,12 @@ CREATE TABLE recipe_version (
     CHECK (denominator_type IN ('MAIN_100G')),
   CONSTRAINT ck_version_main_weight
     CHECK (main_weight_g IS NULL OR main_weight_g >= 0),
+  -- B안 (2026-10-23 사용자 확정): 초안(version_no=0)은 주재료 중량 없이 저장 허용,
+  -- 확정본(version_no>=1)에만 중량을 강제한다. 확정 판정은 version_no로 한다
+  -- (confirmed_at은 초안 생성 시점에도 채워지는 NOT NULL 컬럼이라 판정에 쓸 수 없다).
   CONSTRAINT ck_version_ready_main CHECK (
-    category NOT IN ('STIR_FRY_GRILL')
+    version_no = 0
+    OR category NOT IN ('STIR_FRY_GRILL')
     OR main_weight_g IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COLLATE=utf8mb4_0900_ai_ci;

@@ -12,6 +12,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -49,6 +50,9 @@ class RecipeApiIntegrationTest {
 
     @Autowired
     private TestRestTemplate rest;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private final ObjectMapper om = new ObjectMapper();
 
@@ -288,6 +292,57 @@ class RecipeApiIntegrationTest {
 
         // 소유자 데이터는 영향 없어야 한다
         assertEquals(HttpStatus.OK, get(OWNER, "/api/v1/recipes/" + id).getStatusCode());
+    }
+
+    // ---------- 케이스 6: B안 - 중량 없는 초안 허용, 확정에서 차단 ----------
+
+    /** 중량 없는 STIR_FRY_GRILL 생성 본문 (초안). */
+    private Map<String, Object> createBodyWithoutWeight(String title) {
+        return Map.of(
+                "title", title,
+                "category", "STIR_FRY_GRILL",
+                "mainIngredientId", PORK,
+                "ingredients", List.of(
+                        Map.of("ingredientId", PORK, "quantity", 300, "unit", "G",
+                                "isMain", true, "sortOrder", 0),
+                        Map.of("ingredientId", SUGAR, "quantity", 2, "unit", "TBSP",
+                                "isMain", false, "sortOrder", 1)),
+                "steps", List.of(Map.of("stepNo", 1, "content", "돼지고기를 볶는다")),
+                "tags", List.of("통합테스트"));
+    }
+
+    @Test
+    void case6_draftWithoutWeight_confirmBlockedUntilWeightFilled() throws Exception {
+        String title = uniq("IT-CASE6-중량없는초안");
+        // 1) 중량 없는 초안 생성 -> 201, DRAFT, draftVersion.mainWeightG는 null
+        ResponseEntity<String> created = post(OWNER, "/api/v1/recipes", createBodyWithoutWeight(title));
+        assertEquals(HttpStatus.CREATED, created.getStatusCode(), "중량 없는 초안 생성 실패: " + created.getBody());
+        JsonNode body = json(created);
+        assertEquals("DRAFT", body.get("status").asText());
+        assertTrue(body.get("draftVersion").get("mainWeightG").isNull(),
+                "draftVersion.mainWeightG가 null이 아님: " + body.get("draftVersion"));
+        long id = body.get("id").asLong();
+
+        // 2) 그 상태로 confirm -> 400 MAIN_WEIGHT_REQUIRED + details, 상태 전이 없음
+        ResponseEntity<String> blocked = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
+        assertEquals(HttpStatus.BAD_REQUEST, blocked.getStatusCode(), "confirm 차단 실패: " + blocked.getBody());
+        JsonNode err = json(blocked);
+        assertEquals("MAIN_WEIGHT_REQUIRED", err.get("code").asText(), "에러 코드: " + err);
+        assertNotNull(err.get("details"), "details 없음: " + err);
+        assertTrue(err.get("details").has("mainWeightG"), "details.mainWeightG 없음: " + err);
+        JsonNode still = detail(OWNER, id);
+        assertEquals("DRAFT", still.get("status").asText(), "차단 후에도 DRAFT여야 함: " + still);
+        assertEquals(0, still.get("currentVersionNo").asInt());
+
+        // 3) 중량을 채운 뒤 confirm -> 200 READY (초안 내용 수정 API가 없어 테스트 DB에서 직접 채운다)
+        int updated = jdbc.update(
+                "UPDATE recipe_version SET main_weight_g = 300 WHERE recipe_id = ? AND version_no = 0", id);
+        assertEquals(1, updated, "초안 중량 채우기 실패");
+        ResponseEntity<String> confirmed = post(OWNER, "/api/v1/recipes/" + id + "/confirm", null);
+        assertEquals(HttpStatus.OK, confirmed.getStatusCode(), "중량 채운 뒤 confirm 실패: " + confirmed.getBody());
+        JsonNode confirmedBody = json(confirmed);
+        assertEquals("READY", confirmedBody.get("status").asText());
+        assertEquals(1, confirmedBody.get("currentVersionNo").asInt());
     }
 
     // ---------- 케이스 5: 소프트 삭제 ----------

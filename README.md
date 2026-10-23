@@ -23,6 +23,9 @@ JWT 인증(결정 6)이 아직 구현되지 않아, Recipe API는 임시 인증 
 - 헤더가 없거나 숫자가 아니면 인증 없음으로 취급해 `401 UNAUTHORIZED`(ErrorResponse JSON)를 반환한다.
 - 서비스 계층은 `auth/CurrentUserProvider`로만 현재 사용자 id를 가져간다. JWT 구현 시 필터와 이 구현체만 교체하면 된다.
 
+## 설계 결정 기록
+- 2026-10-23 B안 확정 (주재료 중량 강제 시점): 볶음·구이(STIR_FRY_GRILL) 초안(version_no=0)은 주재료 중량 없이 저장 허용하고 확정(confirm) 시점에만 차단한다 — DDL `ck_version_ready_main`을 확정본(version_no>=1)에만 조건부로 개정했고, confirm은 중량이 없으면 상태 전이 없이 400 `MAIN_WEIGHT_REQUIRED` (details에 blockReason=MISSING_MAIN_WEIGHT_BASE)를 반환한다.
+
 ## 검증 결과 (2026-10-23)
 - DDL: MariaDB 10.11.14에서 21개 테이블 생성, 오류 0건 (원본은 MySQL 8 전용 collation에서만 실패 — 방언 차이)
 - 무결성 프로브 4건 전부 통과 (복합 FK 2건, UNIQUE 2건)
