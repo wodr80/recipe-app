@@ -2,6 +2,9 @@ package com.devnest.recipe.recipe;
 
 import com.devnest.recipe.auth.CurrentUserProvider;
 import com.devnest.recipe.common.ValidationFailedException;
+import com.devnest.recipe.cooking.CookingLogDtos.ConfirmAndCookRequest;
+import com.devnest.recipe.cooking.CookingLogDtos.LogResponse;
+import com.devnest.recipe.cooking.CookingLogService;
 import com.devnest.recipe.recipe.RecipeDtos.PageResponse;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeCreateRequest;
 import com.devnest.recipe.recipe.RecipeDtos.RecipeDetailResponse;
@@ -22,6 +25,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,10 +41,13 @@ public class RecipeController {
     private static final Set<String> SORT_FIELDS = Set.of("updatedAt", "createdAt", "title");
 
     private final RecipeService recipeService;
+    private final CookingLogService cookingLogService;
     private final CurrentUserProvider currentUserProvider;
 
-    public RecipeController(RecipeService recipeService, CurrentUserProvider currentUserProvider) {
+    public RecipeController(RecipeService recipeService, CookingLogService cookingLogService,
+                            CurrentUserProvider currentUserProvider) {
         this.recipeService = recipeService;
+        this.cookingLogService = cookingLogService;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -110,6 +117,30 @@ public class RecipeController {
                                                               @Valid @RequestBody RecipeVersionCreateRequest req) {
         Long userId = currentUserProvider.currentUserId();
         return ResponseEntity.status(HttpStatus.CREATED).body(recipeService.createVersion(userId, id, req));
+    }
+
+    /** 레시피별 조리 기록 (시도 타임라인, cookedAt desc 페이지네이션). 상세 설계 2단계 9쪽. */
+    @GetMapping("/{id}/cooking-logs")
+    public PageResponse<LogResponse> listCookingLogs(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Long userId = currentUserProvider.currentUserId();
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "cookedAt"));
+        return cookingLogService.listByRecipe(userId, id, pageable);
+    }
+
+    /** DRAFT 자동 확정 + 조리 기록 생성 (상세 설계 2단계 9쪽 confirm-and-cook). Idempotency-Key 필수. */
+    @PostMapping("/{id}/confirm-and-cook")
+    public ResponseEntity<LogResponse> confirmAndCook(
+            @PathVariable Long id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody ConfirmAndCookRequest req) {
+        Long userId = currentUserProvider.currentUserId();
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(cookingLogService.confirmAndCook(userId, id, req, idempotencyKey));
     }
 
     /** sort=필드[,asc|desc]. 기본은 updatedAt desc. 지원 필드 외 값은 400 VALIDATION_FAILED. */

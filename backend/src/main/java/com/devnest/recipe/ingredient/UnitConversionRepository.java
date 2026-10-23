@@ -15,4 +15,8 @@ public interface UnitConversionRepository extends JpaRepository<UnitConversion, 
     List<UnitConversion> findLatestByIngredientAndUnit(@Param("ingredientId") Long ingredientId,
                                                        @Param("fromUnit") String fromUnit,
                                                        Pageable pageable);
+
+    /** 현재 환산 버전 (스냅샷의 conversion_version 폴백 산출용). 환산 행이 없으면 null. */
+    @Query("select max(uc.conversionVersion) from UnitConversion uc")
+    Integer findMaxConversionVersion();
 }

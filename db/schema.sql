@@ -294,6 +294,8 @@ CREATE TABLE cooking_log (
   main_weight_g_actual DECIMAL(12,2) NULL,
   memo                VARCHAR(1000) NULL,
   latest_snapshot_id  BIGINT UNSIGNED NULL,
+  idempotency_key     VARCHAR(64) NULL,
+  request_hash        CHAR(64) NULL,
   lock_version        INT NOT NULL DEFAULT 0,
   deleted_at          DATETIME(6) NULL,
   created_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -301,6 +303,7 @@ CREATE TABLE cooking_log (
               ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (id),
   UNIQUE KEY uq_log_id_recipe (id, recipe_id),
+  UNIQUE KEY uq_log_owner_idempotency (owner_id, idempotency_key),
   KEY idx_log_owner_date (owner_id, cooked_at, deleted_at),
   KEY idx_log_recipe (recipe_id),
   CONSTRAINT fk_log_owner FOREIGN KEY (owner_id)

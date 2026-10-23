@@ -86,6 +86,17 @@ public class CookingLog {
     @Column(name = "latest_snapshot_id")
     private Long latestSnapshotId;
 
+    /**
+     * 생성 멱등성 (상세 설계 2단계 10쪽). 보관 위치가 미확정이었는데 백엔드 착수 결정으로
+     * 기록 자체에 (owner_id, idempotency_key) UNIQUE와 함께 보관한다.
+     * request_hash는 최초 요청 본문의 SHA-256으로, 같은 키+다른 본문(409 IDEMPOTENCY_KEY_REUSED) 판정에 쓴다.
+     */
+    @Column(name = "idempotency_key", length = 64)
+    private String idempotencyKey;
+
+    @Column(name = "request_hash", columnDefinition = "CHAR(64)")
+    private String requestHash;
+
     @Version
     @Column(name = "lock_version", nullable = false)
     private Integer lockVersion;
@@ -167,6 +178,10 @@ public class CookingLog {
         this.latestSnapshot = latestSnapshot;
         this.latestSnapshotId = latestSnapshot != null ? latestSnapshot.getId() : null;
     }
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+    public String getRequestHash() { return requestHash; }
+    public void setRequestHash(String requestHash) { this.requestHash = requestHash; }
     public Integer getLockVersion() { return lockVersion; }
     public LocalDateTime getDeletedAt() { return deletedAt; }
     public void setDeletedAt(LocalDateTime deletedAt) { this.deletedAt = deletedAt; }

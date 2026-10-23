@@ -17,3 +17,12 @@ INSERT INTO unit_conversion (ingredient_id, from_unit, grams_per_unit, conversio
   (3, 'TBSP', 17.0000, 1),
   (2, 'TSP', 4.0000, 1),
   (3, 'TSP', 5.6667, 1);
+
+-- 맛 계수 ACTIVE 세트 (version 1): 설탕 SWEET 8.0/큰술은 골든 테스트와 같은 값.
+-- 간장 SALTY 10.0/큰술은 CookingLog 통합 테스트 전용 값이다 (설계 문서 확정값 아님).
+INSERT INTO taste_coefficient_set (id, version_no, status, description) VALUES
+  (1, 1, 'ACTIVE', '통합 테스트용 계수 세트');
+
+INSERT INTO taste_coefficient_item (set_id, ingredient_id, taste, coefficient_per_tbsp) VALUES
+  (1, 2, 'SWEET', 8.0000),
+  (1, 3, 'SALTY', 10.0000);
