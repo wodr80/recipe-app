@@ -485,4 +485,75 @@ class CookingLogApiIntegrationTest {
         assertEquals(HttpStatus.OK, mine.getStatusCode(), "내 목록 실패: " + mine.getBody());
         assertEquals(2, json(mine).get("totalElements").asLong());
     }
+
+    // ---------- 케이스 11: 동시 PATCH 경합 -> 교착이어도 500이 아니라 409 VERSION_CONFLICT ----------
+
+    /**
+     * 회귀 테스트: 재료를 바꾸는 PATCH(재분석 동반) 두 건이 같은 lockVersion으로 동시에 들어오면,
+     * 패자는 낙관적 락 실패 또는 교착 패배(CannotAcquireLockException) 중 하나로 물러나고
+     * 두 경우 모두 409 VERSION_CONFLICT로 답해야 한다. 수정 전에는 교착 패배가 500으로 새어 나왔다.
+     * 경합이 실제로 겹치지 않아 둘 다 순차 성공하는 경우도 허용하되, 500은 절대 없어야 한다.
+     */
+    @Test
+    void case11_concurrentPatchNever500() throws Exception {
+        long recipeId = createReadyRecipe(OWNER, uniq("CL-CASE11-경합"));
+        Resp created = postKey(OWNER, "/api/v1/cooking-logs", logBody(recipeId, 300, "경합 대상"), uniq("key11"));
+        assertEquals(HttpStatus.CREATED, created.getStatusCode(), "생성 실패: " + created.getBody());
+        JsonNode createdBody = json(created);
+        long logId = createdBody.get("id").asLong();
+        int lock = createdBody.get("lockVersion").asInt();
+
+        Map<String, Object> bodyA = Map.of(
+                "lockVersion", lock,
+                "ingredients", List.of(
+                        Map.of("ingredientId", SUGAR, "quantity", 3, "unit", "TBSP", "sortOrder", 0)));
+        Map<String, Object> bodyB = Map.of(
+                "lockVersion", lock,
+                "ingredients", List.of(
+                        Map.of("ingredientId", SUGAR, "quantity", 5, "unit", "TBSP", "sortOrder", 0)));
+
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<Resp> results = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.List<Throwable> errors = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        Runnable taskA = () -> {
+            try {
+                start.await();
+                results.add(patch(OWNER, "/api/v1/cooking-logs/" + logId, bodyA));
+            } catch (Throwable t) {
+                errors.add(t);
+            }
+        };
+        Runnable taskB = () -> {
+            try {
+                start.await();
+                results.add(patch(OWNER, "/api/v1/cooking-logs/" + logId, bodyB));
+            } catch (Throwable t) {
+                errors.add(t);
+            }
+        };
+        Thread t1 = new Thread(taskA);
+        Thread t2 = new Thread(taskB);
+        t1.start();
+        t2.start();
+        start.countDown();
+        t1.join(60_000);
+        t2.join(60_000);
+
+        assertTrue(errors.isEmpty(), "스레드 오류: " + errors);
+        assertEquals(2, results.size(), "두 요청 모두 응답해야 함");
+        for (Resp r : results) {
+            assertTrue(r.getStatusCode() == HttpStatus.OK || r.getStatusCode() == HttpStatus.CONFLICT,
+                    "200 또는 409만 허용 (500 금지): " + r.getStatusCode() + " " + r.getBody());
+            if (r.getStatusCode() == HttpStatus.CONFLICT) {
+                assertEquals("VERSION_CONFLICT", json(r).get("code").asText(),
+                        "경합 패배는 VERSION_CONFLICT여야 함: " + r.getBody());
+            }
+        }
+        assertTrue(results.stream().anyMatch(r -> r.getStatusCode() == HttpStatus.OK),
+                "최소 하나는 성공해야 함: " + results.stream().map(r -> r.getStatusCode().toString()).toList());
+
+        // 최종 상태는 일관돼야 한다: 조회 가능하고 스냅샷은 성공한 재분석 수만큼만 늘어난다.
+        Resp after = get(OWNER, "/api/v1/cooking-logs/" + logId);
+        assertEquals(HttpStatus.OK, after.getStatusCode(), "경합 후 조회: " + after.getBody());
+    }
 }

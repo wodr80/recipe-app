@@ -10,13 +10,26 @@ INSERT INTO users (id, display_name, status) VALUES
 INSERT INTO ingredient_master (id, name, category, is_seasoning, is_liquid, density_g_per_ml) VALUES
   (1, '돼지고기', 'GENERAL', 0, 0, NULL),
   (2, '설탕', 'GENERAL', 1, 0, NULL),
-  (3, '간장', 'GENERAL', 1, 1, NULL);
+  (3, '간장', 'GENERAL', 1, 1, NULL),
+  (4, '대파', 'GENERAL', 0, 0, NULL),
+  (5, '소금', 'GENERAL', 1, 0, NULL),
+  (6, '꿀', 'GENERAL', 1, 1, NULL);
+
+-- Ingredient 도메인 테스트용 별칭·대체재 (이름에 별칭 문자열이 포함되지 않는 조합으로 골랐다):
+--   '실파'는 대파의 이름에 없고, '천일염'은 소금의 이름에 없어 별칭 전용 매칭을 검증할 수 있다.
+INSERT INTO ingredient_alias (ingredient_id, alias) VALUES
+  (4, '실파'),
+  (5, '천일염');
+
+INSERT INTO ingredient_substitute (ingredient_id, substitute_ingredient_id, note) VALUES
+  (2, 6, '단맛 대체');
 
 INSERT INTO unit_conversion (ingredient_id, from_unit, grams_per_unit, conversion_version) VALUES
   (2, 'TBSP', 12.0000, 1),
   (3, 'TBSP', 17.0000, 1),
   (2, 'TSP', 4.0000, 1),
-  (3, 'TSP', 5.6667, 1);
+  (3, 'TSP', 5.6667, 1),
+  (5, 'TBSP', 18.0000, 1);
 
 -- 맛 계수 ACTIVE 세트 (version 1): 설탕 SWEET 8.0/큰술은 골든 테스트와 같은 값.
 -- 간장 SALTY 10.0/큰술은 CookingLog 통합 테스트 전용 값이다 (설계 문서 확정값 아님).

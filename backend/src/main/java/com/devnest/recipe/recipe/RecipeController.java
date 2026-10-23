@@ -1,6 +1,8 @@
 package com.devnest.recipe.recipe;
 
 import com.devnest.recipe.auth.CurrentUserProvider;
+import com.devnest.recipe.collection.CollectionDtos.CollectionStatusResponse;
+import com.devnest.recipe.collection.CollectionService;
 import com.devnest.recipe.common.ValidationFailedException;
 import com.devnest.recipe.cooking.CookingLogDtos.ConfirmAndCookRequest;
 import com.devnest.recipe.cooking.CookingLogDtos.LogResponse;
@@ -42,12 +44,15 @@ public class RecipeController {
 
     private final RecipeService recipeService;
     private final CookingLogService cookingLogService;
+    private final CollectionService collectionService;
     private final CurrentUserProvider currentUserProvider;
 
     public RecipeController(RecipeService recipeService, CookingLogService cookingLogService,
+                            CollectionService collectionService,
                             CurrentUserProvider currentUserProvider) {
         this.recipeService = recipeService;
         this.cookingLogService = cookingLogService;
+        this.collectionService = collectionService;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -141,6 +146,20 @@ public class RecipeController {
         Long userId = currentUserProvider.currentUserId();
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(cookingLogService.confirmAndCook(userId, id, req, idempotencyKey));
+    }
+
+    /** 수집 상태 조회 (Collection 도메인, 상세 설계 2단계 12쪽): sourceUrl, status, 구조화 필요 여부. */
+    @GetMapping("/{id}/collection-status")
+    public CollectionStatusResponse collectionStatus(@PathVariable Long id) {
+        Long userId = currentUserProvider.currentUserId();
+        return collectionService.getStatus(userId, id);
+    }
+
+    /** 구조화 시작 (Collection 도메인, 상세 설계 2단계 12쪽): URL_ONLY에서 DRAFT로 전이. */
+    @PostMapping("/{id}/start-structuring")
+    public RecipeResponse startStructuring(@PathVariable Long id) {
+        Long userId = currentUserProvider.currentUserId();
+        return collectionService.startStructuring(userId, id);
     }
 
     /** sort=필드[,asc|desc]. 기본은 updatedAt desc. 지원 필드 외 값은 400 VALIDATION_FAILED. */

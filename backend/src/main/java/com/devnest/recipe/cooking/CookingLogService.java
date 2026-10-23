@@ -11,6 +11,7 @@ import com.devnest.recipe.cooking.CookingLogDtos.PatchRequest;
 import com.devnest.recipe.common.InvalidStateException;
 import com.devnest.recipe.recipe.RecipeDtos.PageResponse;
 import com.devnest.recipe.recipe.RecipeService;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Pageable;
@@ -88,10 +89,16 @@ public class CookingLogService {
         return tx.listByRecipe(userId, recipeId, pageable);
     }
 
+    /**
+     * 수정 경합은 재분석 경로(AnalysisApiService.reanalyze)와 같은 두 형태로 나타난다:
+     * 낙관적 락 실패, 그리고 재분석을 동반하는 수정에서 두 트랜잭션이 스냅샷 INSERT(FK 공유 락) 후
+     * CookingLog UPDATE(배타 락)에서 맞물리는 교착 상태 패배(CannotAcquireLockException).
+     * 둘 다 "동시에 같은 기록이 수정됨"이므로 409 VERSION_CONFLICT로 답한다 (결정 4).
+     */
     public LogResponse patch(Long userId, Long logId, PatchRequest req) {
         try {
             return tx.patch(userId, logId, req);
-        } catch (OptimisticLockingFailureException e) {
+        } catch (OptimisticLockingFailureException | CannotAcquireLockException e) {
             throw new VersionConflictException("다른 곳에서 먼저 수정됐습니다. 최신 상태를 다시 불러오세요.");
         }
     }

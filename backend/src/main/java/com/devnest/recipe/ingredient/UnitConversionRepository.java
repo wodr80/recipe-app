@@ -19,4 +19,8 @@ public interface UnitConversionRepository extends JpaRepository<UnitConversion, 
     /** 현재 환산 버전 (스냅샷의 conversion_version 폴백 산출용). 환산 행이 없으면 null. */
     @Query("select max(uc.conversionVersion) from UnitConversion uc")
     Integer findMaxConversionVersion();
+
+    /** 재료 상세의 convertibleUnits 산출용: 환산 행이 존재하는 단위 목록 (중복 제거). */
+    @Query("select distinct uc.fromUnit from UnitConversion uc where uc.ingredient.id = :ingredientId")
+    List<String> findDistinctUnitsByIngredient(@Param("ingredientId") Long ingredientId);
 }
